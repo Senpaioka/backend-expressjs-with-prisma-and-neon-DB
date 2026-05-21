@@ -1,0 +1,137 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// models
+enum Role {
+  USER
+  ADMIN
+}
+
+enum OrderStatus {
+  PENDING
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
+
+model User {
+  id        String       @id @default(uuid())
+  name      String
+  email     String    @unique
+  password  String
+  role      Role      @default(USER)
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  // relations
+  vendor    Vendor?
+  orders    Order[]
+
+  // extras
+  isVerified        Boolean   @default(false)
+  verificationToken String?
+  verificationExp   DateTime?
+
+  @@map("users")
+}
+
+model Vendor {
+  id       String    @id @default(uuid())
+  userId   String    @unique @map("user_id")
+  shopName String    @map("shop_name")
+
+  // relations
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  products Product[]
+
+  @@map("vendors")
+}
+
+// model Product {
+//   id                 String    @id @default(uuid())
+//   vendorId           String       @map("vendor_id")
+//   productName        String    @map("product_name")
+//   productDescription String    @db.Text @map("product_description")
+//   productPrice       Decimal   @db.Decimal(10, 2) @map("product_price")
+//   stock              Int
+//   createdAt          DateTime  @default(now()) @map("created_at")
+//   updatedAt          DateTime  @updatedAt @map("updated_at")
+
+//   // relations
+//   vendor Vendor @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+//   orders Order[]
+
+//   imageId  String?
+
+//   image    Image? @relation( fields: [imageId], references: [id])
+
+//   @@map("products")
+// }
+
+model Product {
+
+  id                 String    @id @default(uuid())
+  vendorId           String    @map("vendor_id")
+  productName        String    @map("product_name")
+  productDescription String    @db.Text @map("product_description")
+  productPrice       Decimal   @db.Decimal(10, 2) @map("product_price")
+  stock              Int
+  
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  /**
+   * Relations
+   */
+
+  vendor             Vendor @relation( fields: [vendorId], references: [id], onDelete: Cascade)
+  orders             Order[]
+  imageId            String? @map("image_id")
+  image              Image? @relation(fields: [imageId], references: [id])
+
+  @@map("products")
+}
+
+model Order {
+  id         String       @id @default(uuid())
+  userId     String       @map("user_id")
+  productId  String       @map("product_id")
+  quantity   Int
+  totalPrice Decimal      @db.Decimal(10, 2) @map("total_price")
+
+  // enum status
+  status     OrderStatus  @default(PENDING)
+
+  createdAt  DateTime     @default(now()) @map("created_at")
+
+  // relations
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product    Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@map("orders")
+}
+
+// image upload
+model Image {
+
+  id         String   @id @default(uuid())
+  imageUrl   String   @map("image_url")
+  publicId   String?  @map("public_id")
+
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  /**
+   * Reverse Relation
+   */
+
+  products   Product[]
+
+  @@map("images")
+}

@@ -1,0 +1,44 @@
+erDiagram
+
+USERS {
+    int id PK
+    string name
+    string email
+    string password
+    string role
+    timestamp created_at
+}
+
+VENDORS {
+    int id PK
+    int user_id FK
+    string shop_name
+}
+
+PRODUCTS {
+    int id PK
+    int vendor_id FK
+    string product_name
+    text product_description
+    decimal product_price
+    int stock
+    timestamp created_at
+    timestamp updated_at
+}
+
+ORDERS {
+    int id PK
+    int user_id FK
+    int product_id FK
+    int quantity
+    decimal total_price
+    string status
+    timestamp created_at
+}
+
+USERS ||--o| VENDORS : owns
+USERS ||--o{ ORDERS: places
+
+VENDORS ||--o{ PRODUCTS: sells
+
+PRODUCTS ||--o{ ORDERS: ordered_in
