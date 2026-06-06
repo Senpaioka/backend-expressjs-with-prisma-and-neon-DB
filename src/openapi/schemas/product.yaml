@@ -1,0 +1,112 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Product Schemas
+# ─────────────────────────────────────────────────────────────────────────────
+
+CreateProductRequest:
+  type: object
+  description: Request body to create a product under a vendor.
+  required:
+    - vendorId
+    - productName
+    - productDescription
+    - productPrice
+    - stock
+  properties:
+    vendorId:
+      type: string
+      format: uuid
+      description: ID of the vendor who owns this product.
+      example: b2c3d4e5-f6a7-8901-bcde-f12345678901
+    productName:
+      type: string
+      minLength: 3
+      maxLength: 150
+      description: Display name of the product.
+      example: Wireless Bluetooth Headphones
+    productDescription:
+      type: string
+      minLength: 10
+      maxLength: 5000
+      description: Detailed description of the product.
+      example: High-quality over-ear wireless headphones with 30-hour battery life.
+    productPrice:
+      type: number
+      format: float
+      minimum: 0.01
+      description: Unit price of the product (stored as DECIMAL(10,2)).
+      example: 49.99
+    stock:
+      type: integer
+      minimum: 0
+      description: Number of units available in inventory.
+      example: 100
+
+UpdateProductRequest:
+  type: object
+  description: |
+    Request body to partially update a product. All fields are optional —
+    only include the fields you want to change.
+  properties:
+    productName:
+      type: string
+      minLength: 3
+      maxLength: 150
+      example: Wireless Bluetooth Headphones Pro
+    productDescription:
+      type: string
+      minLength: 10
+      maxLength: 5000
+      example: Updated description with improved features.
+    productPrice:
+      type: number
+      format: float
+      minimum: 0.01
+      example: 59.99
+    stock:
+      type: integer
+      minimum: 0
+      example: 80
+
+Product:
+  type: object
+  description: A product with vendor and optional image details.
+  properties:
+    id:
+      type: string
+      format: uuid
+      example: c3d4e5f6-a7b8-9012-cdef-123456789012
+    vendorId:
+      type: string
+      format: uuid
+      example: b2c3d4e5-f6a7-8901-bcde-f12345678901
+    productName:
+      type: string
+      example: Wireless Bluetooth Headphones
+    productDescription:
+      type: string
+      example: High-quality over-ear wireless headphones with 30-hour battery life.
+    productPrice:
+      type: string
+      description: Decimal string representation (e.g. "49.99").
+      example: "49.99"
+    stock:
+      type: integer
+      example: 100
+    imageId:
+      type: string
+      format: uuid
+      nullable: true
+      example: null
+    createdAt:
+      type: string
+      format: date-time
+      example: "2024-01-15T10:30:00.000Z"
+    updatedAt:
+      type: string
+      format: date-time
+      example: "2024-01-20T14:45:00.000Z"
+    vendor:
+      $ref: "./vendor.yaml#/Vendor"
+    image:
+      $ref: "./upload.yaml#/Image"
+      nullable: true

@@ -1,0 +1,96 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Order Schemas
+# ─────────────────────────────────────────────────────────────────────────────
+
+OrderStatus:
+  type: string
+  description: |
+    Lifecycle status of an order.
+
+    Typical progression: `PENDING` → `PROCESSING` → `SHIPPED` → `DELIVERED`
+
+    An order can be `CANCELLED` from `PENDING` only.
+    Only `PENDING` orders can be updated or deleted.
+  enum:
+    - PENDING
+    - PROCESSING
+    - SHIPPED
+    - DELIVERED
+    - CANCELLED
+  example: PENDING
+
+CreateOrderRequest:
+  type: object
+  description: |
+    Request body to place a new order.
+    Total price is calculated server-side as `productPrice × quantity`.
+    Stock is decremented atomically in a database transaction.
+  required:
+    - userId
+    - productId
+    - quantity
+  properties:
+    userId:
+      type: string
+      format: uuid
+      description: ID of the user placing the order.
+      example: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+    productId:
+      type: string
+      format: uuid
+      description: ID of the product being ordered.
+      example: c3d4e5f6-a7b8-9012-cdef-123456789012
+    quantity:
+      type: integer
+      minimum: 1
+      description: Number of units to order. Must not exceed available stock.
+      example: 2
+
+UpdateOrderRequest:
+  type: object
+  description: |
+    Request body to update an existing order.
+    **Only PENDING orders** can be updated.
+    All fields are optional — include only what needs to change.
+  properties:
+    quantity:
+      type: integer
+      minimum: 1
+      description: New quantity for the order.
+      example: 3
+    status:
+      $ref: "#/OrderStatus"
+
+Order:
+  type: object
+  description: A placed order with user and product details.
+  properties:
+    id:
+      type: string
+      format: uuid
+      example: d4e5f6a7-b8c9-0123-defa-234567890123
+    userId:
+      type: string
+      format: uuid
+      example: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+    productId:
+      type: string
+      format: uuid
+      example: c3d4e5f6-a7b8-9012-cdef-123456789012
+    quantity:
+      type: integer
+      example: 2
+    totalPrice:
+      type: string
+      description: Calculated total as a decimal string (productPrice × quantity).
+      example: "99.98"
+    status:
+      $ref: "#/OrderStatus"
+    createdAt:
+      type: string
+      format: date-time
+      example: "2024-01-15T12:00:00.000Z"
+    user:
+      $ref: "./common.yaml#/PublicUser"
+    product:
+      $ref: "./product.yaml#/Product"

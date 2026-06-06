@@ -1,0 +1,150 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Upload Paths
+# ─────────────────────────────────────────────────────────────────────────────
+
+uploadImage:
+  post:
+    tags:
+      - Uploads
+    operationId: uploadImage
+    summary: Upload an image to Cloudinary
+    description: |
+      Uploads an image file to Cloudinary and saves the resulting URL and
+      public ID in the database.
+
+      **Request format:** `multipart/form-data` with a single file field named `image`.
+
+      **Storage details:**
+      - Images are uploaded to the `rise-together` Cloudinary folder
+      - The `imageUrl` (CDN URL) and `publicId` are persisted in the `images` table
+      - The `publicId` is required to delete the image from Cloudinary later
+
+      The returned `id` can be used to attach the image to a product via
+      `PATCH /product/{id}` by setting `imageId`.
+    requestBody:
+      required: true
+      content:
+        multipart/form-data:
+          schema:
+            type: object
+            required:
+              - image
+            properties:
+              image:
+                type: string
+                format: binary
+                description: Image file to upload (JPEG, PNG, WebP, etc.).
+    responses:
+      "201":
+        description: Image uploaded and saved successfully.
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../schemas/common.yaml#/SuccessResponse"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../schemas/upload.yaml#/Image"
+            example:
+              success: true
+              message: Image uploaded successfully
+              data:
+                id: e5f6a7b8-c9d0-1234-efab-345678901234
+                imageUrl: https://res.cloudinary.com/demo/image/upload/v1234567890/rise-together/sample.jpg
+                publicId: rise-together/sample
+                createdAt: "2024-01-15T09:00:00.000Z"
+                updatedAt: "2024-01-15T09:00:00.000Z"
+      "400":
+        description: No image file was included in the request.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/common.yaml#/ErrorResponse"
+            example:
+              success: false
+              message: No image uploaded
+              errors: []
+      "500":
+        $ref: "../components/responses.yaml#/InternalServerError"
+
+uploads:
+  get:
+    tags:
+      - Uploads
+    operationId: getAllImages
+    summary: List all uploaded images
+    description: |
+      Returns all image records stored in the database, sorted by upload date
+      (newest first).
+    responses:
+      "200":
+        description: Images retrieved successfully.
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../schemas/common.yaml#/SuccessResponse"
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: "../schemas/upload.yaml#/Image"
+            example:
+              success: true
+              message: Images retrieved successfully
+              data:
+                - id: e5f6a7b8-c9d0-1234-efab-345678901234
+                  imageUrl: https://res.cloudinary.com/demo/image/upload/v1234567890/rise-together/sample.jpg
+                  publicId: rise-together/sample
+                  createdAt: "2024-01-15T09:00:00.000Z"
+                  updatedAt: "2024-01-15T09:00:00.000Z"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "500":
+        $ref: "../components/responses.yaml#/InternalServerError"
+
+uploadById:
+  delete:
+    tags:
+      - Uploads
+    operationId: deleteImage
+    summary: Delete an image
+    description: |
+      Deletes an image from both Cloudinary and the database.
+
+      **Deletion steps:**
+      1. Finds the image record by ID
+      2. If `publicId` exists, calls `cloudinary.uploader.destroy(publicId)`
+         to remove the file from Cloudinary's CDN
+      3. Deletes the record from the `images` table
+
+      **Note:** If the image is currently attached to a product (`product.imageId`),
+      the product's `imageId` field will become a dangling reference.
+      Detach the image from the product before deleting it if needed.
+    parameters:
+      - $ref: "../components/parameters.yaml#/IdParam"
+    responses:
+      "200":
+        description: Image deleted from Cloudinary and database.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/common.yaml#/SuccessResponse"
+            example:
+              success: true
+              message: Image deleted successfully
+              data: null
+      "404":
+        description: No image found with the provided ID.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/common.yaml#/ErrorResponse"
+            example:
+              success: false
+              message: Image not found
+              errors: []
+      "500":
+        $ref: "../components/responses.yaml#/InternalServerError"

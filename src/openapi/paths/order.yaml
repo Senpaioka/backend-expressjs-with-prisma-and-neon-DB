@@ -1,0 +1,306 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Order Paths
+# ─────────────────────────────────────────────────────────────────────────────
+
+createOrder:
+  post:
+    tags:
+      - Orders
+    operationId: createOrder
+    summary: Place an order
+    description: |
+      Places a new order for a product.
+
+      **Business logic (executed in a single DB transaction):**
+      1. Validates that the user and product exist
+      2. Checks that `quantity` does not exceed available `stock`
+      3. Calculates `totalPrice = productPrice × quantity`
+      4. Creates the order record with status `PENDING`
+      5. Decrements the product's `stock` by `quantity`
+
+      If any step fails the transaction is rolled back and no changes are persisted.
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../schemas/order.yaml#/CreateOrderRequest"
+          example:
+            userId: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+            productId: c3d4e5f6-a7b8-9012-cdef-123456789012
+            quantity: 2
+    responses:
+      "201":
+        description: Order placed successfully.
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../schemas/common.yaml#/SuccessResponse"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../schemas/order.yaml#/Order"
+            example:
+              success: true
+              message: Order created successfully
+              data:
+                id: d4e5f6a7-b8c9-0123-defa-234567890123
+                userId: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                productId: c3d4e5f6-a7b8-9012-cdef-123456789012
+                quantity: 2
+                totalPrice: "99.98"
+                status: PENDING
+                createdAt: "2024-01-15T12:00:00.000Z"
+                user:
+                  id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                  name: John Doe
+                  email: john@example.com
+                  role: USER
+                product:
+                  id: c3d4e5f6-a7b8-9012-cdef-123456789012
+                  productName: Wireless Bluetooth Headphones
+                  productPrice: "49.99"
+                  stock: 98
+      "400":
+        description: |
+          Validation error or insufficient stock.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/common.yaml#/ErrorResponse"
+            examples:
+              validation:
+                summary: Invalid request body
+                value:
+                  success: false
+                  message: Validation Error
+                  errors:
+                    - field: quantity
+                      message: Quantity must be at least 1
+              insufficientStock:
+                summary: Not enough stock
+                value:
+                  success: false
+                  message: Insufficient stock
+                  errors: []
+      "404":
+        description: User or product not found.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/common.yaml#/ErrorResponse"
+            examples:
+              userNotFound:
+                summary: User not found
+                value:
+                  success: false
+                  message: User not found
+                  errors: []
+              productNotFound:
+                summary: Product not found
+                value:
+                  success: false
+                  message: Product not found
+                  errors: []
+      "500":
+        $ref: "../components/responses.yaml#/InternalServerError"
+
+orders:
+  get:
+    tags:
+      - Orders
+    operationId: getAllOrders
+    summary: List all orders
+    description: |
+      Returns all orders sorted by creation date (newest first).
+      Each order includes user details and nested product/vendor information.
+    responses:
+      "200":
+        description: Orders retrieved successfully.
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../schemas/common.yaml#/SuccessResponse"
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: "../schemas/order.yaml#/Order"
+            example:
+              success: true
+              message: Orders retrieved successfully
+              data:
+                - id: d4e5f6a7-b8c9-0123-defa-234567890123
+                  userId: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                  productId: c3d4e5f6-a7b8-9012-cdef-123456789012
+                  quantity: 2
+                  totalPrice: "99.98"
+                  status: PENDING
+                  createdAt: "2024-01-15T12:00:00.000Z"
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "500":
+        $ref: "../components/responses.yaml#/InternalServerError"
+
+orderById:
+  get:
+    tags:
+      - Orders
+    operationId: getSingleOrder
+    summary: Get an order by ID
+    description: Returns a single order including user and product details.
+    parameters:
+      - $ref: "../components/parameters.yaml#/IdParam"
+    responses:
+      "200":
+        description: Order retrieved successfully.
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../schemas/common.yaml#/SuccessResponse"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../schemas/order.yaml#/Order"
+            example:
+              success: true
+              message: Order retrieved successfully
+              data:
+                id: d4e5f6a7-b8c9-0123-defa-234567890123
+                quantity: 2
+                totalPrice: "99.98"
+                status: PENDING
+                createdAt: "2024-01-15T12:00:00.000Z"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "500":
+        $ref: "../components/responses.yaml#/InternalServerError"
+
+  patch:
+    tags:
+      - Orders
+    operationId: updateOrder
+    summary: Update an order
+    description: |
+      Updates a PENDING order's quantity or status.
+
+      **Constraints:**
+      - Only orders with status `PENDING` can be updated
+      - Attempting to update a non-PENDING order returns `400`
+    parameters:
+      - $ref: "../components/parameters.yaml#/IdParam"
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../schemas/order.yaml#/UpdateOrderRequest"
+          examples:
+            updateStatus:
+              summary: Advance order to PROCESSING
+              value:
+                status: PROCESSING
+            updateQuantity:
+              summary: Change order quantity
+              value:
+                quantity: 3
+            updateBoth:
+              summary: Update quantity and status
+              value:
+                quantity: 1
+                status: PROCESSING
+    responses:
+      "200":
+        description: Order updated successfully.
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../schemas/common.yaml#/SuccessResponse"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../schemas/order.yaml#/Order"
+            example:
+              success: true
+              message: Order updated successfully
+              data:
+                id: d4e5f6a7-b8c9-0123-defa-234567890123
+                quantity: 2
+                totalPrice: "99.98"
+                status: PROCESSING
+                createdAt: "2024-01-15T12:00:00.000Z"
+      "400":
+        description: |
+          Validation error or attempt to update a non-PENDING order.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/common.yaml#/ErrorResponse"
+            examples:
+              validation:
+                summary: Invalid request body
+                value:
+                  success: false
+                  message: Validation Error
+                  errors:
+                    - field: status
+                      message: Invalid enum value
+              notPending:
+                summary: Order is not in PENDING status
+                value:
+                  success: false
+                  message: Only pending orders can be updated
+                  errors: []
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "500":
+        $ref: "../components/responses.yaml#/InternalServerError"
+
+  delete:
+    tags:
+      - Orders
+    operationId: deleteOrder
+    summary: Cancel and delete an order
+    description: |
+      Cancels a PENDING order and permanently removes it.
+
+      **Business logic (executed in a single DB transaction):**
+      1. Verifies the order exists and is in `PENDING` status
+      2. Restores the product's stock by incrementing it by `order.quantity`
+      3. Deletes the order record
+
+      **Constraints:**
+      - Only `PENDING` orders can be cancelled — attempting to cancel a
+        non-PENDING order returns `400`
+    parameters:
+      - $ref: "../components/parameters.yaml#/IdParam"
+    responses:
+      "200":
+        description: Order cancelled and deleted. Stock restored.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/common.yaml#/SuccessResponse"
+            example:
+              success: true
+              message: Order deleted successfully
+              data: null
+      "400":
+        description: Order is not in PENDING status and cannot be cancelled.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/common.yaml#/ErrorResponse"
+            example:
+              success: false
+              message: Only pending orders can be cancelled
+              errors: []
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "500":
+        $ref: "../components/responses.yaml#/InternalServerError"

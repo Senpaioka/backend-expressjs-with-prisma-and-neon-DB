@@ -1,0 +1,246 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Auth Paths
+# ─────────────────────────────────────────────────────────────────────────────
+
+register:
+  post:
+    tags:
+      - Auth
+    operationId: registerUser
+    summary: Register a new user
+    security: []
+    description: |
+      Creates a new user account with the provided credentials.
+
+      On success:
+      - The user is created with `isVerified: false`
+      - An email verification link is sent to the provided address
+      - The link expires after **24 hours**
+
+      The user **cannot log in** until their email is verified via
+      `GET /auth/verify-email?token=<token>`.
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../schemas/auth.yaml#/RegisterRequest"
+          examples:
+            standard:
+              summary: Standard user registration
+              value:
+                name: John Doe
+                email: john@example.com
+                password: StrongPass123
+            withRole:
+              summary: Registration with explicit role
+              value:
+                name: Admin User
+                email: admin@example.com
+                password: AdminPass456
+                role: ADMIN
+    responses:
+      "201":
+        description: User registered successfully. Verification email sent.
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../schemas/common.yaml#/SuccessResponse"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../schemas/auth.yaml#/RegisteredUser"
+            example:
+              success: true
+              message: User registered successfully
+              data:
+                id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                name: John Doe
+                email: john@example.com
+                isVerified: false
+                createdAt: "2024-01-15T10:30:00.000Z"
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "409":
+        description: A user with this email address already exists.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/common.yaml#/ErrorResponse"
+            example:
+              success: false
+              message: User already exists
+              errors: []
+      "500":
+        $ref: "../components/responses.yaml#/InternalServerError"
+
+login:
+  post:
+    tags:
+      - Auth
+    operationId: loginUser
+    summary: Authenticate a user
+    security: []
+    description: |
+      Validates the user's credentials and returns a JWT access token.
+
+      On success:
+      - The JWT (7-day expiry) is returned in the response body under `data.accessToken`
+      - It is also set as an **HTTP-only cookie** named `accessToken`
+
+      **Requirements:**
+      - The user must have verified their email before logging in.
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../schemas/auth.yaml#/LoginRequest"
+          example:
+            email: john@example.com
+            password: StrongPass123
+    responses:
+      "200":
+        description: Login successful. JWT set in cookie and returned in body.
+        headers:
+          Set-Cookie:
+            description: |
+              HTTP-only cookie containing the access token.
+              `accessToken=<jwt>; Path=/; HttpOnly; SameSite=Strict; Max-Age=604800`
+            schema:
+              type: string
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../schemas/common.yaml#/SuccessResponse"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../schemas/auth.yaml#/LoginData"
+            example:
+              success: true
+              message: User logged in successfully
+              data:
+                accessToken: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+                user:
+                  id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                  username: John Doe
+                  email: john@example.com
+                  role: USER
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "401":
+        description: Invalid credentials or email not verified.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/common.yaml#/ErrorResponse"
+            examples:
+              invalidCredentials:
+                summary: Wrong password
+                value:
+                  success: false
+                  message: Invalid credentials
+                  errors: []
+              notVerified:
+                summary: Email not verified
+                value:
+                  success: false
+                  message: Please verify your email first
+                  errors: []
+      "404":
+        description: No user found with the provided email.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/common.yaml#/ErrorResponse"
+            example:
+              success: false
+              message: user not found
+              errors: []
+      "500":
+        $ref: "../components/responses.yaml#/InternalServerError"
+
+verifyEmail:
+  get:
+    tags:
+      - Auth
+    operationId: verifyEmail
+    summary: Verify user email address
+    security: []
+    description: |
+      Confirms a user's email address using the token sent in the verification email.
+
+      The token is a signed JWT embedded in the link:
+      `GET /auth/verify-email?token=<jwt>`
+
+      On success:
+      - `isVerified` is set to `true`
+      - The stored `verificationToken` and `verificationExp` are cleared
+      - The user may now log in
+    parameters:
+      - in: query
+        name: token
+        required: true
+        description: The JWT verification token received via email.
+        schema:
+          type: string
+        example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+    responses:
+      "200":
+        description: Email verified successfully.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/common.yaml#/SuccessResponse"
+            example:
+              success: true
+              message: Email verified successfully
+              data:
+                success: true
+                message: Email verified successfully
+      "400":
+        description: The token is missing, malformed, expired, or already used.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/common.yaml#/ErrorResponse"
+            examples:
+              missingToken:
+                summary: No token provided
+                value:
+                  success: false
+                  message: Verification token is required
+                  errors: []
+              expiredToken:
+                summary: Token has expired (> 24 hours)
+                value:
+                  success: false
+                  message: Verification token expired
+                  errors: []
+              invalidToken:
+                summary: Token is malformed or tampered
+                value:
+                  success: false
+                  message: Invalid or expired token
+                  errors: []
+              alreadyVerified:
+                summary: Email was already verified
+                value:
+                  success: false
+                  message: Email already verified
+                  errors: []
+      "404":
+        description: No user associated with the token's email.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/common.yaml#/ErrorResponse"
+            example:
+              success: false
+              message: User not found
+              errors: []
+      "500":
+        $ref: "../components/responses.yaml#/InternalServerError"

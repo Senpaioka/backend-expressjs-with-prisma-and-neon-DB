@@ -1,0 +1,16 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Security Schemes
+# ─────────────────────────────────────────────────────────────────────────────
+
+bearerAuth:
+  type: http
+  scheme: bearer
+  bearerFormat: JWT
+  description: |
+    JWT Bearer token authentication.
+
+    Obtain a token from `POST /auth/login`. The token is also set automatically
+    as an HTTP-only cookie (`accessToken`) with a 7-day expiry.
+
+    For Swagger UI testing, paste the token here:
+    `Authorization: Bearer <token>`

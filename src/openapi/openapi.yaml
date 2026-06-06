@@ -1,0 +1,197 @@
+openapi: 3.0.3
+
+info:
+  title: Multi-Vendor Marketplace API
+  version: 1.0.0
+  description: |
+    REST API for a multi-vendor marketplace platform.
+
+    ## Overview
+    This API supports the full lifecycle of a marketplace:
+    - **Auth** — user registration with email verification, login via JWT cookie
+    - **Vendors** — create and manage vendor profiles linked to user accounts
+    - **Products** — vendors list products with pricing and stock management
+    - **Orders** — users place orders with automatic stock adjustment (transactional)
+    - **Uploads** — image uploads to Cloudinary with database tracking
+
+    ## Authentication
+    Protected endpoints require a JWT token passed as a **Bearer token** in the
+    `Authorization` header, or via the `accessToken` **HTTP-only cookie** set on login.
+
+    ## Response Format
+    All responses follow a consistent envelope:
+    ```json
+    {
+      "success": true,
+      "message": "Human-readable message",
+      "data": { ... }
+    }
+    ```
+    Error responses include an `errors` array with field-level details when applicable.
+
+  contact:
+    name: API Support
+    email: support@example.com
+
+  license:
+    name: ISC
+    url: https://opensource.org/licenses/ISC
+
+servers:
+  - url: http://localhost:5000/api/v1
+    description: Local Development Server
+  - url: https://your-production-url.com/api/v1
+    description: Production Server
+
+# Global security — all endpoints require Bearer JWT by default.
+# Public endpoints (auth) override this with security: [] at the operation level.
+security:
+  - bearerAuth: []
+
+tags:
+  - name: Auth
+    description: |
+      User registration, email verification, and authentication.
+      After login, the JWT is set as an HTTP-only cookie and also returned in the response body.
+  - name: Vendors
+    description: |
+      Vendor profile management. Each vendor is linked 1-to-1 with a User account.
+      A user can only have one vendor profile.
+  - name: Products
+    description: |
+      Product catalog management. Products belong to a vendor and track stock levels.
+      Stock is automatically adjusted when orders are placed or cancelled.
+  - name: Orders
+    description: |
+      Order processing. Placing an order decrements product stock atomically.
+      Only PENDING orders can be updated or cancelled. Cancellation restores stock.
+  - name: Uploads
+    description: |
+      Image upload and management via Cloudinary.
+      Images are stored in Cloudinary and tracked in the database by their public ID.
+
+paths:
+  # ─── Auth ────────────────────────────────────────────────────────────────────
+  /auth/register:
+    $ref: "./paths/auth.yaml#/register"
+
+  /auth/login:
+    $ref: "./paths/auth.yaml#/login"
+
+  /auth/verify-email:
+    $ref: "./paths/auth.yaml#/verifyEmail"
+
+  # ─── Vendors ─────────────────────────────────────────────────────────────────
+  /vendor/create-vendor:
+    $ref: "./paths/vendor.yaml#/createVendor"
+
+  /vendor:
+    $ref: "./paths/vendor.yaml#/vendors"
+
+  /vendor/{id}:
+    $ref: "./paths/vendor.yaml#/vendorById"
+
+  # ─── Products ────────────────────────────────────────────────────────────────
+  /product/create:
+    $ref: "./paths/product.yaml#/createProduct"
+
+  /product:
+    $ref: "./paths/product.yaml#/products"
+
+  /product/{id}:
+    $ref: "./paths/product.yaml#/productById"
+
+  # ─── Orders ──────────────────────────────────────────────────────────────────
+  /order/create:
+    $ref: "./paths/order.yaml#/createOrder"
+
+  /order:
+    $ref: "./paths/order.yaml#/orders"
+
+  /order/{id}:
+    $ref: "./paths/order.yaml#/orderById"
+
+  # ─── Uploads ─────────────────────────────────────────────────────────────────
+  /upload/image:
+    $ref: "./paths/upload.yaml#/uploadImage"
+
+  /upload:
+    $ref: "./paths/upload.yaml#/uploads"
+
+  /upload/{id}:
+    $ref: "./paths/upload.yaml#/uploadById"
+
+components:
+  schemas:
+    # ── Common ──────────────────────────────────────────────────────────────────
+    SuccessResponse:
+      $ref: "./schemas/common.yaml#/SuccessResponse"
+    ErrorResponse:
+      $ref: "./schemas/common.yaml#/ErrorResponse"
+    ValidationErrorResponse:
+      $ref: "./schemas/common.yaml#/ValidationErrorResponse"
+
+    # ── Auth ────────────────────────────────────────────────────────────────────
+    RegisterRequest:
+      $ref: "./schemas/auth.yaml#/RegisterRequest"
+    LoginRequest:
+      $ref: "./schemas/auth.yaml#/LoginRequest"
+    AuthUser:
+      $ref: "./schemas/auth.yaml#/AuthUser"
+    LoginData:
+      $ref: "./schemas/auth.yaml#/LoginData"
+
+    # ── Vendor ──────────────────────────────────────────────────────────────────
+    CreateVendorRequest:
+      $ref: "./schemas/vendor.yaml#/CreateVendorRequest"
+    UpdateVendorRequest:
+      $ref: "./schemas/vendor.yaml#/UpdateVendorRequest"
+    Vendor:
+      $ref: "./schemas/vendor.yaml#/Vendor"
+
+    # ── Product ─────────────────────────────────────────────────────────────────
+    CreateProductRequest:
+      $ref: "./schemas/product.yaml#/CreateProductRequest"
+    UpdateProductRequest:
+      $ref: "./schemas/product.yaml#/UpdateProductRequest"
+    Product:
+      $ref: "./schemas/product.yaml#/Product"
+
+    # ── Order ───────────────────────────────────────────────────────────────────
+    CreateOrderRequest:
+      $ref: "./schemas/order.yaml#/CreateOrderRequest"
+    UpdateOrderRequest:
+      $ref: "./schemas/order.yaml#/UpdateOrderRequest"
+    Order:
+      $ref: "./schemas/order.yaml#/Order"
+    OrderStatus:
+      $ref: "./schemas/order.yaml#/OrderStatus"
+
+    # ── Upload ──────────────────────────────────────────────────────────────────
+    Image:
+      $ref: "./schemas/upload.yaml#/Image"
+
+  parameters:
+    IdParam:
+      $ref: "./components/parameters.yaml#/IdParam"
+
+  responses:
+    BadRequest:
+      $ref: "./components/responses.yaml#/BadRequest"
+    Unauthorized:
+      $ref: "./components/responses.yaml#/Unauthorized"
+    NotFound:
+      $ref: "./components/responses.yaml#/NotFound"
+    Conflict:
+      $ref: "./components/responses.yaml#/Conflict"
+    InternalServerError:
+      $ref: "./components/responses.yaml#/InternalServerError"
+
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        JWT token obtained from the `/auth/login` endpoint.
+        Pass it as: `Authorization: Bearer <token>`

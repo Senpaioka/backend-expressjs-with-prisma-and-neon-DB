@@ -1,0 +1,89 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Common / Shared Schemas
+# ─────────────────────────────────────────────────────────────────────────────
+
+SuccessResponse:
+  type: object
+  description: Standard success envelope returned by all successful API calls.
+  required:
+    - success
+    - message
+  properties:
+    success:
+      type: boolean
+      example: true
+    message:
+      type: string
+      example: Operation completed successfully
+    data:
+      description: Payload — shape depends on the endpoint.
+      type: object
+      nullable: true
+
+ErrorResponse:
+  type: object
+  description: Generic error response returned when an operational error occurs.
+  required:
+    - success
+    - message
+  properties:
+    success:
+      type: boolean
+      example: false
+    message:
+      type: string
+      example: Resource not found
+    errors:
+      type: array
+      items: {}
+      example: []
+
+ValidationErrorResponse:
+  type: object
+  description: |
+    Validation error response returned when the request body fails Zod schema
+    validation. The `errors` array contains one entry per failing field.
+  required:
+    - success
+    - message
+    - errors
+  properties:
+    success:
+      type: boolean
+      example: false
+    message:
+      type: string
+      example: Validation Error
+    errors:
+      type: array
+      items:
+        type: object
+        properties:
+          field:
+            type: string
+            description: Dot-notation path to the failing field.
+            example: email
+          message:
+            type: string
+            description: Human-readable validation message.
+            example: Invalid email address
+
+PublicUser:
+  type: object
+  description: Publicly safe user fields (password excluded).
+  properties:
+    id:
+      type: string
+      format: uuid
+      example: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+    name:
+      type: string
+      example: John Doe
+    email:
+      type: string
+      format: email
+      example: john@example.com
+    role:
+      type: string
+      enum: [USER, ADMIN]
+      example: USER

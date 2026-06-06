@@ -1,0 +1,35 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Upload Schemas
+# ─────────────────────────────────────────────────────────────────────────────
+
+Image:
+  type: object
+  description: |
+    An image record stored after a successful Cloudinary upload.
+    The `publicId` is used to delete the image from Cloudinary.
+    The `imageUrl` is the CDN-served URL ready to use in clients.
+  properties:
+    id:
+      type: string
+      format: uuid
+      example: e5f6a7b8-c9d0-1234-efab-345678901234
+    imageUrl:
+      type: string
+      format: uri
+      description: Cloudinary CDN URL of the uploaded image.
+      example: https://res.cloudinary.com/demo/image/upload/v1234567890/rise-together/sample.jpg
+    publicId:
+      type: string
+      nullable: true
+      description: |
+        Cloudinary public ID used to manage (delete) the image.
+        Null if the upload did not return a public ID.
+      example: rise-together/sample
+    createdAt:
+      type: string
+      format: date-time
+      example: "2024-01-15T09:00:00.000Z"
+    updatedAt:
+      type: string
+      format: date-time
+      example: "2024-01-15T09:00:00.000Z"

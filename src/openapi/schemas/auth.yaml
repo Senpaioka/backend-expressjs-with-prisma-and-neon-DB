@@ -1,0 +1,109 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Auth Schemas
+# ─────────────────────────────────────────────────────────────────────────────
+
+RegisterRequest:
+  type: object
+  description: Request body for user registration.
+  required:
+    - name
+    - email
+    - password
+  additionalProperties: false
+  properties:
+    name:
+      type: string
+      minLength: 3
+      maxLength: 100
+      description: Full display name of the user.
+      example: John Doe
+    email:
+      type: string
+      format: email
+      description: Unique email address used for login and verification.
+      example: john@example.com
+    password:
+      type: string
+      format: password
+      minLength: 6
+      description: Plain-text password (hashed with bcrypt before storage).
+      example: StrongPass123
+    role:
+      type: string
+      description: Optional role override. Defaults to USER if omitted.
+      enum: [USER, ADMIN]
+      example: USER
+
+LoginRequest:
+  type: object
+  description: Credentials for user login.
+  required:
+    - email
+    - password
+  properties:
+    email:
+      type: string
+      format: email
+      example: john@example.com
+    password:
+      type: string
+      format: password
+      minLength: 6
+      example: StrongPass123
+
+AuthUser:
+  type: object
+  description: Authenticated user info returned after a successful login.
+  properties:
+    id:
+      type: string
+      format: uuid
+      example: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+    username:
+      type: string
+      example: John Doe
+    email:
+      type: string
+      format: email
+      example: john@example.com
+    role:
+      type: string
+      enum: [USER, ADMIN]
+      example: USER
+
+LoginData:
+  type: object
+  description: Data payload returned on successful login.
+  properties:
+    accessToken:
+      type: string
+      description: |
+        JWT access token (7-day expiry). Also set as an HTTP-only cookie named
+        `accessToken` — you may use either the cookie or the Bearer token.
+      example: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+    user:
+      $ref: "#/AuthUser"
+
+RegisteredUser:
+  type: object
+  description: Newly created user data returned after registration.
+  properties:
+    id:
+      type: string
+      format: uuid
+      example: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+    name:
+      type: string
+      example: John Doe
+    email:
+      type: string
+      format: email
+      example: john@example.com
+    isVerified:
+      type: boolean
+      example: false
+      description: Always false immediately after registration.
+    createdAt:
+      type: string
+      format: date-time
+      example: "2024-01-15T10:30:00.000Z"

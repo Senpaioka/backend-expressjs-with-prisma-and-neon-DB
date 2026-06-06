@@ -1,0 +1,229 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Vendor Paths
+# ─────────────────────────────────────────────────────────────────────────────
+
+createVendor:
+  post:
+    tags:
+      - Vendors
+    operationId: createVendor
+    summary: Create a vendor profile
+    description: |
+      Creates a new vendor profile and links it to an existing user account.
+
+      **Constraints:**
+      - The `userId` must reference an existing user
+      - Each user may only have **one** vendor profile (enforced at DB level)
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../schemas/vendor.yaml#/CreateVendorRequest"
+          example:
+            userId: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+            shopName: John's Electronics
+    responses:
+      "201":
+        description: Vendor created successfully.
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../schemas/common.yaml#/SuccessResponse"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../schemas/vendor.yaml#/Vendor"
+            example:
+              success: true
+              message: Vendor created successfully
+              data:
+                id: b2c3d4e5-f6a7-8901-bcde-f12345678901
+                userId: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                shopName: John's Electronics
+                user:
+                  id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                  name: John Doe
+                  email: john@example.com
+                  role: USER
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "404":
+        description: The specified user does not exist.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/common.yaml#/ErrorResponse"
+            example:
+              success: false
+              message: User not found
+              errors: []
+      "409":
+        description: This user already has a vendor profile.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/common.yaml#/ErrorResponse"
+            example:
+              success: false
+              message: Vendor already exists for this user
+              errors: []
+      "500":
+        $ref: "../components/responses.yaml#/InternalServerError"
+
+vendors:
+  get:
+    tags:
+      - Vendors
+    operationId: getAllVendors
+    summary: List all vendors
+    description: |
+      Returns all vendor profiles sorted alphabetically by shop name.
+      Each vendor includes its linked user details and product list.
+    responses:
+      "200":
+        description: Vendors retrieved successfully.
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../schemas/common.yaml#/SuccessResponse"
+                - type: object
+                  properties:
+                    data:
+                      type: array
+                      items:
+                        $ref: "../schemas/vendor.yaml#/Vendor"
+            example:
+              success: true
+              message: Vendors retrieved successfully
+              data:
+                - id: b2c3d4e5-f6a7-8901-bcde-f12345678901
+                  userId: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                  shopName: John's Electronics
+                  user:
+                    id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                    name: John Doe
+                    email: john@example.com
+                    role: USER
+                  products: []
+      "401":
+        $ref: "../components/responses.yaml#/Unauthorized"
+      "500":
+        $ref: "../components/responses.yaml#/InternalServerError"
+
+vendorById:
+  get:
+    tags:
+      - Vendors
+    operationId: getSingleVendor
+    summary: Get a vendor by ID
+    description: Returns a single vendor profile including its user and products.
+    parameters:
+      - $ref: "../components/parameters.yaml#/IdParam"
+    responses:
+      "200":
+        description: Vendor retrieved successfully.
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../schemas/common.yaml#/SuccessResponse"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../schemas/vendor.yaml#/Vendor"
+            example:
+              success: true
+              message: Vendor retrieved successfully
+              data:
+                id: b2c3d4e5-f6a7-8901-bcde-f12345678901
+                userId: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                shopName: John's Electronics
+                user:
+                  id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                  name: John Doe
+                  email: john@example.com
+                  role: USER
+                products: []
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "500":
+        $ref: "../components/responses.yaml#/InternalServerError"
+
+  patch:
+    tags:
+      - Vendors
+    operationId: updateVendor
+    summary: Update a vendor profile
+    description: |
+      Partially updates a vendor's profile. Only include fields you want to change.
+    parameters:
+      - $ref: "../components/parameters.yaml#/IdParam"
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            $ref: "../schemas/vendor.yaml#/UpdateVendorRequest"
+          example:
+            shopName: John's Tech Store
+    responses:
+      "200":
+        description: Vendor updated successfully.
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: "../schemas/common.yaml#/SuccessResponse"
+                - type: object
+                  properties:
+                    data:
+                      $ref: "../schemas/vendor.yaml#/Vendor"
+            example:
+              success: true
+              message: Vendor updated successfully
+              data:
+                id: b2c3d4e5-f6a7-8901-bcde-f12345678901
+                userId: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                shopName: John's Tech Store
+                user:
+                  id: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+                  name: John Doe
+                  email: john@example.com
+                  role: USER
+      "400":
+        $ref: "../components/responses.yaml#/BadRequest"
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "500":
+        $ref: "../components/responses.yaml#/InternalServerError"
+
+  delete:
+    tags:
+      - Vendors
+    operationId: deleteVendor
+    summary: Delete a vendor profile
+    description: |
+      Permanently deletes a vendor profile.
+
+      **Note:** This will cascade-delete all products belonging to this vendor
+      (as defined by the Prisma `onDelete: Cascade` relation).
+    parameters:
+      - $ref: "../components/parameters.yaml#/IdParam"
+    responses:
+      "200":
+        description: Vendor deleted successfully.
+        content:
+          application/json:
+            schema:
+              $ref: "../schemas/common.yaml#/SuccessResponse"
+            example:
+              success: true
+              message: Vendor deleted successfully
+              data: null
+      "404":
+        $ref: "../components/responses.yaml#/NotFound"
+      "500":
+        $ref: "../components/responses.yaml#/InternalServerError"

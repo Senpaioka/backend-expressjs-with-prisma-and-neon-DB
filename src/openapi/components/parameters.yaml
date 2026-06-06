@@ -1,0 +1,13 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Reusable Path Parameters
+# ─────────────────────────────────────────────────────────────────────────────
+
+IdParam:
+  name: id
+  in: path
+  required: true
+  description: UUID of the resource.
+  schema:
+    type: string
+    format: uuid
+  example: a1b2c3d4-e5f6-7890-abcd-ef1234567890

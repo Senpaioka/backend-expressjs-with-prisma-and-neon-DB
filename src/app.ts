@@ -5,6 +5,10 @@ import router from "./routes/routes.js";
 import notFound from "./middlewares/notFound.js";
 import globalError from "./middlewares/globalError.js";
 import path from "path";
+// swagger
+import swaggerUi from "swagger-ui-express";
+// import openapiDocument from "../src/openapi/openapi.json";
+import openapiDocument from "../src/openapi/openapi.json";
 
 // creating app
 const app: Application = express();
@@ -25,6 +29,13 @@ app.get("/", (req: Request, res: Response) => {
 
 // routes
 app.use('/api/v1', router);
+
+// swagger endpoint
+app.use(
+  "/api-docs",
+  swaggerUi.serve,
+  swaggerUi.setup(openapiDocument)
+);
 
 // image upload (locally)
 app.use(

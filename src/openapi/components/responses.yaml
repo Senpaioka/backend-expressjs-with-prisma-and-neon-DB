@@ -1,0 +1,71 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Reusable Response Objects
+# ─────────────────────────────────────────────────────────────────────────────
+
+BadRequest:
+  description: |
+    **400 Bad Request** — The request body or query parameters failed validation.
+    The `errors` array contains field-level details.
+  content:
+    application/json:
+      schema:
+        $ref: "../schemas/common.yaml#/ValidationErrorResponse"
+      example:
+        success: false
+        message: Validation Error
+        errors:
+          - field: email
+            message: Invalid email address
+          - field: password
+            message: Password must be at least 6 characters
+
+Unauthorized:
+  description: |
+    **401 Unauthorized** — Missing or invalid JWT token, or the user's email
+    has not been verified yet.
+  content:
+    application/json:
+      schema:
+        $ref: "../schemas/common.yaml#/ErrorResponse"
+      example:
+        success: false
+        message: Please verify your email first
+        errors: []
+
+NotFound:
+  description: |
+    **404 Not Found** — The requested resource does not exist.
+  content:
+    application/json:
+      schema:
+        $ref: "../schemas/common.yaml#/ErrorResponse"
+      example:
+        success: false
+        message: Resource not found
+        errors: []
+
+Conflict:
+  description: |
+    **409 Conflict** — A resource with conflicting unique constraints already exists
+    (e.g. duplicate email, user already has a vendor profile).
+  content:
+    application/json:
+      schema:
+        $ref: "../schemas/common.yaml#/ErrorResponse"
+      example:
+        success: false
+        message: Resource already exists
+        errors: []
+
+InternalServerError:
+  description: |
+    **500 Internal Server Error** — An unexpected error occurred on the server.
+    In development mode (`NODE_ENV=DEV`) the response includes a `stack` trace.
+  content:
+    application/json:
+      schema:
+        $ref: "../schemas/common.yaml#/ErrorResponse"
+      example:
+        success: false
+        message: Something went wrong!
+        errors: []

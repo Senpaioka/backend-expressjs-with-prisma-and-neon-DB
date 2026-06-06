@@ -1,0 +1,2337 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Multi-Vendor Marketplace API",
+    "version": "1.0.0",
+    "description": "REST API for a multi-vendor marketplace platform.\n\n## Overview\nThis API supports the full lifecycle of a marketplace:\n- **Auth** — user registration with email verification, login via JWT cookie\n- **Vendors** — create and manage vendor profiles linked to user accounts\n- **Products** — vendors list products with pricing and stock management\n- **Orders** — users place orders with automatic stock adjustment (transactional)\n- **Uploads** — image uploads to Cloudinary with database tracking\n\n## Authentication\nProtected endpoints require a JWT token passed as a **Bearer token** in the\n`Authorization` header, or via the `accessToken` **HTTP-only cookie** set on login.\n\n## Response Format\nAll responses follow a consistent envelope:\n```json\n{\n  \"success\": true,\n  \"message\": \"Human-readable message\",\n  \"data\": { ... }\n}\n```\nError responses include an `errors` array with field-level details when applicable.\n",
+    "contact": {
+      "name": "API Support",
+      "email": "support@example.com"
+    },
+    "license": {
+      "name": "ISC",
+      "url": "https://opensource.org/licenses/ISC"
+    }
+  },
+  "servers": [
+    {
+      "url": "http://localhost:5000/api/v1",
+      "description": "Local Development Server"
+    },
+    {
+      "url": "https://your-production-url.com/api/v1",
+      "description": "Production Server"
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "tags": [
+    {
+      "name": "Auth",
+      "description": "User registration, email verification, and authentication.\nAfter login, the JWT is set as an HTTP-only cookie and also returned in the response body.\n"
+    },
+    {
+      "name": "Vendors",
+      "description": "Vendor profile management. Each vendor is linked 1-to-1 with a User account.\nA user can only have one vendor profile.\n"
+    },
+    {
+      "name": "Products",
+      "description": "Product catalog management. Products belong to a vendor and track stock levels.\nStock is automatically adjusted when orders are placed or cancelled.\n"
+    },
+    {
+      "name": "Orders",
+      "description": "Order processing. Placing an order decrements product stock atomically.\nOnly PENDING orders can be updated or cancelled. Cancellation restores stock.\n"
+    },
+    {
+      "name": "Uploads",
+      "description": "Image upload and management via Cloudinary.\nImages are stored in Cloudinary and tracked in the database by their public ID.\n"
+    }
+  ],
+  "paths": {
+    "/auth/register": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "operationId": "registerUser",
+        "summary": "Register a new user",
+        "security": [],
+        "description": "Creates a new user account with the provided credentials.\n\nOn success:\n- The user is created with `isVerified: false`\n- An email verification link is sent to the provided address\n- The link expires after **24 hours**\n\nThe user **cannot log in** until their email is verified via\n`GET /auth/verify-email?token=<token>`.\n",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterRequest"
+              },
+              "examples": {
+                "standard": {
+                  "summary": "Standard user registration",
+                  "value": {
+                    "name": "John Doe",
+                    "email": "john@example.com",
+                    "password": "StrongPass123"
+                  }
+                },
+                "withRole": {
+                  "summary": "Registration with explicit role",
+                  "value": {
+                    "name": "Admin User",
+                    "email": "admin@example.com",
+                    "password": "AdminPass456",
+                    "role": "ADMIN"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "User registered successfully. Verification email sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/RegisteredUser"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "example": {
+                  "success": true,
+                  "message": "User registered successfully",
+                  "data": {
+                    "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+                    "name": "John Doe",
+                    "email": "john@example.com",
+                    "isVerified": false,
+                    "createdAt": "2024-01-15T10:30:00.000Z"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "409": {
+            "description": "A user with this email address already exists.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "success": false,
+                  "message": "User already exists",
+                  "errors": []
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/auth/login": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "operationId": "loginUser",
+        "summary": "Authenticate a user",
+        "security": [],
+        "description": "Validates the user's credentials and returns a JWT access token.\n\nOn success:\n- The JWT (7-day expiry) is returned in the response body under `data.accessToken`\n- It is also set as an **HTTP-only cookie** named `accessToken`\n\n**Requirements:**\n- The user must have verified their email before logging in.\n",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              },
+              "example": {
+                "email": "john@example.com",
+                "password": "StrongPass123"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Login successful. JWT set in cookie and returned in body.",
+            "headers": {
+              "Set-Cookie": {
+                "description": "HTTP-only cookie containing the access token.\n`accessToken=<jwt>; Path=/; HttpOnly; SameSite=Strict; Max-Age=604800`\n",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/LoginData"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "example": {
+                  "success": true,
+                  "message": "User logged in successfully",
+                  "data": {
+                    "accessToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+                    "user": {
+                      "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+                      "username": "John Doe",
+                      "email": "john@example.com",
+                      "role": "USER"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "description": "Invalid credentials or email not verified.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "invalidCredentials": {
+                    "summary": "Wrong password",
+                    "value": {
+                      "success": false,
+                      "message": "Invalid credentials",
+                      "errors": []
+                    }
+                  },
+                  "notVerified": {
+                    "summary": "Email not verified",
+                    "value": {
+                      "success": false,
+                      "message": "Please verify your email first",
+                      "errors": []
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No user found with the provided email.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "success": false,
+                  "message": "user not found",
+                  "errors": []
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/auth/verify-email": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "operationId": "verifyEmail",
+        "summary": "Verify user email address",
+        "security": [],
+        "description": "Confirms a user's email address using the token sent in the verification email.\n\nThe token is a signed JWT embedded in the link:\n`GET /auth/verify-email?token=<jwt>`\n\nOn success:\n- `isVerified` is set to `true`\n- The stored `verificationToken` and `verificationExp` are cleared\n- The user may now log in\n",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "token",
+            "required": true,
+            "description": "The JWT verification token received via email.",
+            "schema": {
+              "type": "string"
+            },
+            "example": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Email verified successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                },
+                "example": {
+                  "success": true,
+                  "message": "Email verified successfully",
+                  "data": {
+                    "success": true,
+                    "message": "Email verified successfully"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The token is missing, malformed, expired, or already used.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "missingToken": {
+                    "summary": "No token provided",
+                    "value": {
+                      "success": false,
+                      "message": "Verification token is required",
+                      "errors": []
+                    }
+                  },
+                  "expiredToken": {
+                    "summary": "Token has expired (> 24 hours)",
+                    "value": {
+                      "success": false,
+                      "message": "Verification token expired",
+                      "errors": []
+                    }
+                  },
+                  "invalidToken": {
+                    "summary": "Token is malformed or tampered",
+                    "value": {
+                      "success": false,
+                      "message": "Invalid or expired token",
+                      "errors": []
+                    }
+                  },
+                  "alreadyVerified": {
+                    "summary": "Email was already verified",
+                    "value": {
+                      "success": false,
+                      "message": "Email already verified",
+                      "errors": []
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No user associated with the token's email.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "success": false,
+                  "message": "User not found",
+                  "errors": []
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/vendor/create-vendor": {
+      "post": {
+        "tags": [
+          "Vendors"
+        ],
+        "operationId": "createVendor",
+        "summary": "Create a vendor profile",
+        "description": "Creates a new vendor profile and links it to an existing user account.\n\n**Constraints:**\n- The `userId` must reference an existing user\n- Each user may only have **one** vendor profile (enforced at DB level)\n",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateVendorRequest"
+              },
+              "example": {
+                "userId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+                "shopName": "John's Electronics"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Vendor created successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/Vendor"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "example": {
+                  "success": true,
+                  "message": "Vendor created successfully",
+                  "data": {
+                    "id": "b2c3d4e5-f6a7-8901-bcde-f12345678901",
+                    "userId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+                    "shopName": "John's Electronics",
+                    "user": {
+                      "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+                      "name": "John Doe",
+                      "email": "john@example.com",
+                      "role": "USER"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "description": "The specified user does not exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "success": false,
+                  "message": "User not found",
+                  "errors": []
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "This user already has a vendor profile.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "success": false,
+                  "message": "Vendor already exists for this user",
+                  "errors": []
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/vendor": {
+      "get": {
+        "tags": [
+          "Vendors"
+        ],
+        "operationId": "getAllVendors",
+        "summary": "List all vendors",
+        "description": "Returns all vendor profiles sorted alphabetically by shop name.\nEach vendor includes its linked user details and product list.\n",
+        "responses": {
+          "200": {
+            "description": "Vendors retrieved successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Vendor"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                "example": {
+                  "success": true,
+                  "message": "Vendors retrieved successfully",
+                  "data": [
+                    {
+                      "id": "b2c3d4e5-f6a7-8901-bcde-f12345678901",
+                      "userId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+                      "shopName": "John's Electronics",
+                      "user": {
+                        "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+                        "name": "John Doe",
+                        "email": "john@example.com",
+                        "role": "USER"
+                      },
+                      "products": []
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/vendor/{id}": {
+      "get": {
+        "tags": [
+          "Vendors"
+        ],
+        "operationId": "getSingleVendor",
+        "summary": "Get a vendor by ID",
+        "description": "Returns a single vendor profile including its user and products.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdParam"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Vendor retrieved successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/Vendor"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "example": {
+                  "success": true,
+                  "message": "Vendor retrieved successfully",
+                  "data": {
+                    "id": "b2c3d4e5-f6a7-8901-bcde-f12345678901",
+                    "userId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+                    "shopName": "John's Electronics",
+                    "user": {
+                      "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+                      "name": "John Doe",
+                      "email": "john@example.com",
+                      "role": "USER"
+                    },
+                    "products": []
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Vendors"
+        ],
+        "operationId": "updateVendor",
+        "summary": "Update a vendor profile",
+        "description": "Partially updates a vendor's profile. Only include fields you want to change.\n",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdParam"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateVendorRequest"
+              },
+              "example": {
+                "shopName": "John's Tech Store"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Vendor updated successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/Vendor"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "example": {
+                  "success": true,
+                  "message": "Vendor updated successfully",
+                  "data": {
+                    "id": "b2c3d4e5-f6a7-8901-bcde-f12345678901",
+                    "userId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+                    "shopName": "John's Tech Store",
+                    "user": {
+                      "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+                      "name": "John Doe",
+                      "email": "john@example.com",
+                      "role": "USER"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Vendors"
+        ],
+        "operationId": "deleteVendor",
+        "summary": "Delete a vendor profile",
+        "description": "Permanently deletes a vendor profile.\n\n**Note:** This will cascade-delete all products belonging to this vendor\n(as defined by the Prisma `onDelete: Cascade` relation).\n",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdParam"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Vendor deleted successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                },
+                "example": {
+                  "success": true,
+                  "message": "Vendor deleted successfully",
+                  "data": null
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/product/create": {
+      "post": {
+        "tags": [
+          "Products"
+        ],
+        "operationId": "createProduct",
+        "summary": "Create a product",
+        "description": "Creates a new product under the specified vendor.\n\n**Constraints:**\n- `vendorId` must reference an existing vendor\n- `productPrice` must be greater than 0\n- `stock` must be a non-negative integer\n",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProductRequest"
+              },
+              "example": {
+                "vendorId": "b2c3d4e5-f6a7-8901-bcde-f12345678901",
+                "productName": "Wireless Bluetooth Headphones",
+                "productDescription": "High-quality over-ear wireless headphones with 30-hour battery life and noise cancellation.",
+                "productPrice": 49.99,
+                "stock": 100
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Product created successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/Product"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "example": {
+                  "success": true,
+                  "message": "Product created successfully",
+                  "data": {
+                    "id": "c3d4e5f6-a7b8-9012-cdef-123456789012",
+                    "vendorId": "b2c3d4e5-f6a7-8901-bcde-f12345678901",
+                    "productName": "Wireless Bluetooth Headphones",
+                    "productDescription": "High-quality over-ear wireless headphones with 30-hour battery life and noise cancellation.",
+                    "productPrice": "49.99",
+                    "stock": 100,
+                    "imageId": null,
+                    "createdAt": "2024-01-15T10:30:00.000Z",
+                    "updatedAt": "2024-01-15T10:30:00.000Z",
+                    "vendor": {
+                      "id": "b2c3d4e5-f6a7-8901-bcde-f12345678901",
+                      "shopName": "John's Electronics",
+                      "user": {
+                        "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+                        "name": "John Doe",
+                        "email": "john@example.com",
+                        "role": "USER"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "description": "The specified vendor does not exist.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "success": false,
+                  "message": "Vendor not found",
+                  "errors": []
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/product": {
+      "get": {
+        "tags": [
+          "Products"
+        ],
+        "operationId": "getAllProducts",
+        "summary": "List all products",
+        "description": "Returns all products sorted by creation date (newest first).\nEach product includes its vendor and associated user details.\n",
+        "responses": {
+          "200": {
+            "description": "Products retrieved successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Product"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                "example": {
+                  "success": true,
+                  "message": "Products retrieved successfully",
+                  "data": [
+                    {
+                      "id": "c3d4e5f6-a7b8-9012-cdef-123456789012",
+                      "vendorId": "b2c3d4e5-f6a7-8901-bcde-f12345678901",
+                      "productName": "Wireless Bluetooth Headphones",
+                      "productDescription": "High-quality over-ear wireless headphones.",
+                      "productPrice": "49.99",
+                      "stock": 100,
+                      "imageId": null,
+                      "createdAt": "2024-01-15T10:30:00.000Z",
+                      "updatedAt": "2024-01-15T10:30:00.000Z"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/product/{id}": {
+      "get": {
+        "tags": [
+          "Products"
+        ],
+        "operationId": "getSingleProduct",
+        "summary": "Get a product by ID",
+        "description": "Returns a single product including vendor and user details.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdParam"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Product retrieved successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/Product"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "example": {
+                  "success": true,
+                  "message": "Product retrieved successfully",
+                  "data": {
+                    "id": "c3d4e5f6-a7b8-9012-cdef-123456789012",
+                    "vendorId": "b2c3d4e5-f6a7-8901-bcde-f12345678901",
+                    "productName": "Wireless Bluetooth Headphones",
+                    "productDescription": "High-quality over-ear wireless headphones.",
+                    "productPrice": "49.99",
+                    "stock": 100,
+                    "imageId": null,
+                    "createdAt": "2024-01-15T10:30:00.000Z",
+                    "updatedAt": "2024-01-15T10:30:00.000Z"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Products"
+        ],
+        "operationId": "updateProduct",
+        "summary": "Update a product",
+        "description": "Partially updates a product's details. Only include the fields you want to change.\n\n**Note:** `vendorId` cannot be changed after creation.\n",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdParam"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProductRequest"
+              },
+              "examples": {
+                "priceAndStock": {
+                  "summary": "Update price and stock",
+                  "value": {
+                    "productPrice": 59.99,
+                    "stock": 80
+                  }
+                },
+                "nameOnly": {
+                  "summary": "Rename the product",
+                  "value": {
+                    "productName": "Wireless Bluetooth Headphones Pro"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Product updated successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/Product"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "example": {
+                  "success": true,
+                  "message": "Product updated successfully",
+                  "data": {
+                    "id": "c3d4e5f6-a7b8-9012-cdef-123456789012",
+                    "productName": "Wireless Bluetooth Headphones Pro",
+                    "productPrice": "59.99",
+                    "stock": 80
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Products"
+        ],
+        "operationId": "deleteProduct",
+        "summary": "Delete a product",
+        "description": "Permanently deletes a product.\n\n**Note:** This will cascade-delete all orders referencing this product\n(as defined by the Prisma `onDelete: Cascade` relation on Order).\n",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdParam"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Product deleted successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                },
+                "example": {
+                  "success": true,
+                  "message": "Product deleted successfully",
+                  "data": null
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/order/create": {
+      "post": {
+        "tags": [
+          "Orders"
+        ],
+        "operationId": "createOrder",
+        "summary": "Place an order",
+        "description": "Places a new order for a product.\n\n**Business logic (executed in a single DB transaction):**\n1. Validates that the user and product exist\n2. Checks that `quantity` does not exceed available `stock`\n3. Calculates `totalPrice = productPrice × quantity`\n4. Creates the order record with status `PENDING`\n5. Decrements the product's `stock` by `quantity`\n\nIf any step fails the transaction is rolled back and no changes are persisted.\n",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateOrderRequest"
+              },
+              "example": {
+                "userId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+                "productId": "c3d4e5f6-a7b8-9012-cdef-123456789012",
+                "quantity": 2
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Order placed successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/Order"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "example": {
+                  "success": true,
+                  "message": "Order created successfully",
+                  "data": {
+                    "id": "d4e5f6a7-b8c9-0123-defa-234567890123",
+                    "userId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+                    "productId": "c3d4e5f6-a7b8-9012-cdef-123456789012",
+                    "quantity": 2,
+                    "totalPrice": "99.98",
+                    "status": "PENDING",
+                    "createdAt": "2024-01-15T12:00:00.000Z",
+                    "user": {
+                      "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+                      "name": "John Doe",
+                      "email": "john@example.com",
+                      "role": "USER"
+                    },
+                    "product": {
+                      "id": "c3d4e5f6-a7b8-9012-cdef-123456789012",
+                      "productName": "Wireless Bluetooth Headphones",
+                      "productPrice": "49.99",
+                      "stock": 98
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error or insufficient stock.\n",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "validation": {
+                    "summary": "Invalid request body",
+                    "value": {
+                      "success": false,
+                      "message": "Validation Error",
+                      "errors": [
+                        {
+                          "field": "quantity",
+                          "message": "Quantity must be at least 1"
+                        }
+                      ]
+                    }
+                  },
+                  "insufficientStock": {
+                    "summary": "Not enough stock",
+                    "value": {
+                      "success": false,
+                      "message": "Insufficient stock",
+                      "errors": []
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "User or product not found.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "userNotFound": {
+                    "summary": "User not found",
+                    "value": {
+                      "success": false,
+                      "message": "User not found",
+                      "errors": []
+                    }
+                  },
+                  "productNotFound": {
+                    "summary": "Product not found",
+                    "value": {
+                      "success": false,
+                      "message": "Product not found",
+                      "errors": []
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/order": {
+      "get": {
+        "tags": [
+          "Orders"
+        ],
+        "operationId": "getAllOrders",
+        "summary": "List all orders",
+        "description": "Returns all orders sorted by creation date (newest first).\nEach order includes user details and nested product/vendor information.\n",
+        "responses": {
+          "200": {
+            "description": "Orders retrieved successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Order"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                "example": {
+                  "success": true,
+                  "message": "Orders retrieved successfully",
+                  "data": [
+                    {
+                      "id": "d4e5f6a7-b8c9-0123-defa-234567890123",
+                      "userId": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+                      "productId": "c3d4e5f6-a7b8-9012-cdef-123456789012",
+                      "quantity": 2,
+                      "totalPrice": "99.98",
+                      "status": "PENDING",
+                      "createdAt": "2024-01-15T12:00:00.000Z"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/order/{id}": {
+      "get": {
+        "tags": [
+          "Orders"
+        ],
+        "operationId": "getSingleOrder",
+        "summary": "Get an order by ID",
+        "description": "Returns a single order including user and product details.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdParam"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Order retrieved successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/Order"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "example": {
+                  "success": true,
+                  "message": "Order retrieved successfully",
+                  "data": {
+                    "id": "d4e5f6a7-b8c9-0123-defa-234567890123",
+                    "quantity": 2,
+                    "totalPrice": "99.98",
+                    "status": "PENDING",
+                    "createdAt": "2024-01-15T12:00:00.000Z"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Orders"
+        ],
+        "operationId": "updateOrder",
+        "summary": "Update an order",
+        "description": "Updates a PENDING order's quantity or status.\n\n**Constraints:**\n- Only orders with status `PENDING` can be updated\n- Attempting to update a non-PENDING order returns `400`\n",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdParam"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateOrderRequest"
+              },
+              "examples": {
+                "updateStatus": {
+                  "summary": "Advance order to PROCESSING",
+                  "value": {
+                    "status": "PROCESSING"
+                  }
+                },
+                "updateQuantity": {
+                  "summary": "Change order quantity",
+                  "value": {
+                    "quantity": 3
+                  }
+                },
+                "updateBoth": {
+                  "summary": "Update quantity and status",
+                  "value": {
+                    "quantity": 1,
+                    "status": "PROCESSING"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Order updated successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/Order"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "example": {
+                  "success": true,
+                  "message": "Order updated successfully",
+                  "data": {
+                    "id": "d4e5f6a7-b8c9-0123-defa-234567890123",
+                    "quantity": 2,
+                    "totalPrice": "99.98",
+                    "status": "PROCESSING",
+                    "createdAt": "2024-01-15T12:00:00.000Z"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Validation error or attempt to update a non-PENDING order.\n",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "examples": {
+                  "validation": {
+                    "summary": "Invalid request body",
+                    "value": {
+                      "success": false,
+                      "message": "Validation Error",
+                      "errors": [
+                        {
+                          "field": "status",
+                          "message": "Invalid enum value"
+                        }
+                      ]
+                    }
+                  },
+                  "notPending": {
+                    "summary": "Order is not in PENDING status",
+                    "value": {
+                      "success": false,
+                      "message": "Only pending orders can be updated",
+                      "errors": []
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Orders"
+        ],
+        "operationId": "deleteOrder",
+        "summary": "Cancel and delete an order",
+        "description": "Cancels a PENDING order and permanently removes it.\n\n**Business logic (executed in a single DB transaction):**\n1. Verifies the order exists and is in `PENDING` status\n2. Restores the product's stock by incrementing it by `order.quantity`\n3. Deletes the order record\n\n**Constraints:**\n- Only `PENDING` orders can be cancelled — attempting to cancel a\n  non-PENDING order returns `400`\n",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdParam"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Order cancelled and deleted. Stock restored.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                },
+                "example": {
+                  "success": true,
+                  "message": "Order deleted successfully",
+                  "data": null
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Order is not in PENDING status and cannot be cancelled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "success": false,
+                  "message": "Only pending orders can be cancelled",
+                  "errors": []
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/upload/image": {
+      "post": {
+        "tags": [
+          "Uploads"
+        ],
+        "operationId": "uploadImage",
+        "summary": "Upload an image to Cloudinary",
+        "description": "Uploads an image file to Cloudinary and saves the resulting URL and\npublic ID in the database.\n\n**Request format:** `multipart/form-data` with a single file field named `image`.\n\n**Storage details:**\n- Images are uploaded to the `rise-together` Cloudinary folder\n- The `imageUrl` (CDN URL) and `publicId` are persisted in the `images` table\n- The `publicId` is required to delete the image from Cloudinary later\n\nThe returned `id` can be used to attach the image to a product via\n`PATCH /product/{id}` by setting `imageId`.\n",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "image"
+                ],
+                "properties": {
+                  "image": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Image file to upload (JPEG, PNG, WebP, etc.)."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Image uploaded and saved successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "$ref": "#/components/schemas/Image"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "example": {
+                  "success": true,
+                  "message": "Image uploaded successfully",
+                  "data": {
+                    "id": "e5f6a7b8-c9d0-1234-efab-345678901234",
+                    "imageUrl": "https://res.cloudinary.com/demo/image/upload/v1234567890/rise-together/sample.jpg",
+                    "publicId": "rise-together/sample",
+                    "createdAt": "2024-01-15T09:00:00.000Z",
+                    "updatedAt": "2024-01-15T09:00:00.000Z"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "No image file was included in the request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "success": false,
+                  "message": "No image uploaded",
+                  "errors": []
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/upload": {
+      "get": {
+        "tags": [
+          "Uploads"
+        ],
+        "operationId": "getAllImages",
+        "summary": "List all uploaded images",
+        "description": "Returns all image records stored in the database, sorted by upload date\n(newest first).\n",
+        "responses": {
+          "200": {
+            "description": "Images retrieved successfully.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/SuccessResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "data": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/components/schemas/Image"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                },
+                "example": {
+                  "success": true,
+                  "message": "Images retrieved successfully",
+                  "data": [
+                    {
+                      "id": "e5f6a7b8-c9d0-1234-efab-345678901234",
+                      "imageUrl": "https://res.cloudinary.com/demo/image/upload/v1234567890/rise-together/sample.jpg",
+                      "publicId": "rise-together/sample",
+                      "createdAt": "2024-01-15T09:00:00.000Z",
+                      "updatedAt": "2024-01-15T09:00:00.000Z"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    },
+    "/upload/{id}": {
+      "delete": {
+        "tags": [
+          "Uploads"
+        ],
+        "operationId": "deleteImage",
+        "summary": "Delete an image",
+        "description": "Deletes an image from both Cloudinary and the database.\n\n**Deletion steps:**\n1. Finds the image record by ID\n2. If `publicId` exists, calls `cloudinary.uploader.destroy(publicId)`\n   to remove the file from Cloudinary's CDN\n3. Deletes the record from the `images` table\n\n**Note:** If the image is currently attached to a product (`product.imageId`),\nthe product's `imageId` field will become a dangling reference.\nDetach the image from the product before deleting it if needed.\n",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/IdParam"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Image deleted from Cloudinary and database.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuccessResponse"
+                },
+                "example": {
+                  "success": true,
+                  "message": "Image deleted successfully",
+                  "data": null
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No image found with the provided ID.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                },
+                "example": {
+                  "success": false,
+                  "message": "Image not found",
+                  "errors": []
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalServerError"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "SuccessResponse": {
+        "type": "object",
+        "description": "Standard success envelope returned by all successful API calls.",
+        "required": [
+          "success",
+          "message"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "example": true
+          },
+          "message": {
+            "type": "string",
+            "example": "Operation completed successfully"
+          },
+          "data": {
+            "description": "Payload — shape depends on the endpoint.",
+            "type": "object",
+            "nullable": true
+          }
+        }
+      },
+      "ErrorResponse": {
+        "type": "object",
+        "description": "Generic error response returned when an operational error occurs.",
+        "required": [
+          "success",
+          "message"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "example": false
+          },
+          "message": {
+            "type": "string",
+            "example": "Resource not found"
+          },
+          "errors": {
+            "type": "array",
+            "items": {},
+            "example": []
+          }
+        }
+      },
+      "ValidationErrorResponse": {
+        "type": "object",
+        "description": "Validation error response returned when the request body fails Zod schema\nvalidation. The `errors` array contains one entry per failing field.\n",
+        "required": [
+          "success",
+          "message",
+          "errors"
+        ],
+        "properties": {
+          "success": {
+            "type": "boolean",
+            "example": false
+          },
+          "message": {
+            "type": "string",
+            "example": "Validation Error"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "description": "Dot-notation path to the failing field.",
+                  "example": "email"
+                },
+                "message": {
+                  "type": "string",
+                  "description": "Human-readable validation message.",
+                  "example": "Invalid email address"
+                }
+              }
+            }
+          }
+        }
+      },
+      "RegisterRequest": {
+        "type": "object",
+        "description": "Request body for user registration.",
+        "required": [
+          "name",
+          "email",
+          "password"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 100,
+            "description": "Full display name of the user.",
+            "example": "John Doe"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "description": "Unique email address used for login and verification.",
+            "example": "john@example.com"
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "minLength": 6,
+            "description": "Plain-text password (hashed with bcrypt before storage).",
+            "example": "StrongPass123"
+          },
+          "role": {
+            "type": "string",
+            "description": "Optional role override. Defaults to USER if omitted.",
+            "enum": [
+              "USER",
+              "ADMIN"
+            ],
+            "example": "USER"
+          }
+        }
+      },
+      "LoginRequest": {
+        "type": "object",
+        "description": "Credentials for user login.",
+        "required": [
+          "email",
+          "password"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "format": "email",
+            "example": "john@example.com"
+          },
+          "password": {
+            "type": "string",
+            "format": "password",
+            "minLength": 6,
+            "example": "StrongPass123"
+          }
+        }
+      },
+      "AuthUser": {
+        "type": "object",
+        "description": "Authenticated user info returned after a successful login.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "example": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+          },
+          "username": {
+            "type": "string",
+            "example": "John Doe"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "example": "john@example.com"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "USER",
+              "ADMIN"
+            ],
+            "example": "USER"
+          }
+        }
+      },
+      "LoginData": {
+        "type": "object",
+        "description": "Data payload returned on successful login.",
+        "properties": {
+          "accessToken": {
+            "type": "string",
+            "description": "JWT access token (7-day expiry). Also set as an HTTP-only cookie named\n`accessToken` — you may use either the cookie or the Bearer token.\n",
+            "example": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+          },
+          "user": {
+            "$ref": "#/components/schemas/AuthUser"
+          }
+        }
+      },
+      "CreateVendorRequest": {
+        "type": "object",
+        "description": "Request body to create a vendor profile.\nEach user can only have one vendor profile.\n",
+        "required": [
+          "userId",
+          "shopName"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "ID of the existing user who will own this vendor profile.",
+            "example": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+          },
+          "shopName": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 100,
+            "description": "Display name of the vendor's shop.",
+            "example": "John's Electronics"
+          }
+        }
+      },
+      "UpdateVendorRequest": {
+        "type": "object",
+        "description": "Request body to update a vendor profile. All fields are optional.",
+        "properties": {
+          "shopName": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 100,
+            "description": "New display name for the shop.",
+            "example": "John's Tech Store"
+          }
+        }
+      },
+      "Vendor": {
+        "type": "object",
+        "description": "A vendor profile with its associated user details.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "example": "b2c3d4e5-f6a7-8901-bcde-f12345678901"
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "example": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+          },
+          "shopName": {
+            "type": "string",
+            "example": "John's Electronics"
+          },
+          "user": {
+            "$ref": "#/components/schemas/PublicUser"
+          },
+          "products": {
+            "type": "array",
+            "description": "Products listed by this vendor (included in list/detail responses).",
+            "items": {
+              "$ref": "#/components/schemas/Product"
+            }
+          }
+        }
+      },
+      "CreateProductRequest": {
+        "type": "object",
+        "description": "Request body to create a product under a vendor.",
+        "required": [
+          "vendorId",
+          "productName",
+          "productDescription",
+          "productPrice",
+          "stock"
+        ],
+        "properties": {
+          "vendorId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "ID of the vendor who owns this product.",
+            "example": "b2c3d4e5-f6a7-8901-bcde-f12345678901"
+          },
+          "productName": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 150,
+            "description": "Display name of the product.",
+            "example": "Wireless Bluetooth Headphones"
+          },
+          "productDescription": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 5000,
+            "description": "Detailed description of the product.",
+            "example": "High-quality over-ear wireless headphones with 30-hour battery life."
+          },
+          "productPrice": {
+            "type": "number",
+            "format": "float",
+            "minimum": 0.01,
+            "description": "Unit price of the product (stored as DECIMAL(10,2)).",
+            "example": 49.99
+          },
+          "stock": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Number of units available in inventory.",
+            "example": 100
+          }
+        }
+      },
+      "UpdateProductRequest": {
+        "type": "object",
+        "description": "Request body to partially update a product. All fields are optional —\nonly include the fields you want to change.\n",
+        "properties": {
+          "productName": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 150,
+            "example": "Wireless Bluetooth Headphones Pro"
+          },
+          "productDescription": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 5000,
+            "example": "Updated description with improved features."
+          },
+          "productPrice": {
+            "type": "number",
+            "format": "float",
+            "minimum": 0.01,
+            "example": 59.99
+          },
+          "stock": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 80
+          }
+        }
+      },
+      "Product": {
+        "type": "object",
+        "description": "A product with vendor and optional image details.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "example": "c3d4e5f6-a7b8-9012-cdef-123456789012"
+          },
+          "vendorId": {
+            "type": "string",
+            "format": "uuid",
+            "example": "b2c3d4e5-f6a7-8901-bcde-f12345678901"
+          },
+          "productName": {
+            "type": "string",
+            "example": "Wireless Bluetooth Headphones"
+          },
+          "productDescription": {
+            "type": "string",
+            "example": "High-quality over-ear wireless headphones with 30-hour battery life."
+          },
+          "productPrice": {
+            "type": "string",
+            "description": "Decimal string representation (e.g. \"49.99\").",
+            "example": "49.99"
+          },
+          "stock": {
+            "type": "integer",
+            "example": 100
+          },
+          "imageId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "example": null
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2024-01-15T10:30:00.000Z"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2024-01-20T14:45:00.000Z"
+          },
+          "vendor": {
+            "$ref": "#/components/schemas/Vendor"
+          },
+          "image": {
+            "$ref": "#/components/schemas/Image",
+            "nullable": true
+          }
+        }
+      },
+      "CreateOrderRequest": {
+        "type": "object",
+        "description": "Request body to place a new order.\nTotal price is calculated server-side as `productPrice × quantity`.\nStock is decremented atomically in a database transaction.\n",
+        "required": [
+          "userId",
+          "productId",
+          "quantity"
+        ],
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "ID of the user placing the order.",
+            "example": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+          },
+          "productId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "ID of the product being ordered.",
+            "example": "c3d4e5f6-a7b8-9012-cdef-123456789012"
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "Number of units to order. Must not exceed available stock.",
+            "example": 2
+          }
+        }
+      },
+      "UpdateOrderRequest": {
+        "type": "object",
+        "description": "Request body to update an existing order.\n**Only PENDING orders** can be updated.\nAll fields are optional — include only what needs to change.\n",
+        "properties": {
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "New quantity for the order.",
+            "example": 3
+          },
+          "status": {
+            "$ref": "#/components/schemas/OrderStatus"
+          }
+        }
+      },
+      "Order": {
+        "type": "object",
+        "description": "A placed order with user and product details.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "example": "d4e5f6a7-b8c9-0123-defa-234567890123"
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "example": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+          },
+          "productId": {
+            "type": "string",
+            "format": "uuid",
+            "example": "c3d4e5f6-a7b8-9012-cdef-123456789012"
+          },
+          "quantity": {
+            "type": "integer",
+            "example": 2
+          },
+          "totalPrice": {
+            "type": "string",
+            "description": "Calculated total as a decimal string (productPrice × quantity).",
+            "example": "99.98"
+          },
+          "status": {
+            "$ref": "#/components/schemas/OrderStatus"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2024-01-15T12:00:00.000Z"
+          },
+          "user": {
+            "$ref": "#/components/schemas/PublicUser"
+          },
+          "product": {
+            "$ref": "#/components/schemas/Product"
+          }
+        }
+      },
+      "OrderStatus": {
+        "type": "string",
+        "description": "Lifecycle status of an order.\n\nTypical progression: `PENDING` → `PROCESSING` → `SHIPPED` → `DELIVERED`\n\nAn order can be `CANCELLED` from `PENDING` only.\nOnly `PENDING` orders can be updated or deleted.\n",
+        "enum": [
+          "PENDING",
+          "PROCESSING",
+          "SHIPPED",
+          "DELIVERED",
+          "CANCELLED"
+        ],
+        "example": "PENDING"
+      },
+      "Image": {
+        "type": "object",
+        "description": "An image record stored after a successful Cloudinary upload.\nThe `publicId` is used to delete the image from Cloudinary.\nThe `imageUrl` is the CDN-served URL ready to use in clients.\n",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "example": "e5f6a7b8-c9d0-1234-efab-345678901234"
+          },
+          "imageUrl": {
+            "type": "string",
+            "format": "uri",
+            "description": "Cloudinary CDN URL of the uploaded image.",
+            "example": "https://res.cloudinary.com/demo/image/upload/v1234567890/rise-together/sample.jpg"
+          },
+          "publicId": {
+            "type": "string",
+            "nullable": true,
+            "description": "Cloudinary public ID used to manage (delete) the image.\nNull if the upload did not return a public ID.\n",
+            "example": "rise-together/sample"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2024-01-15T09:00:00.000Z"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2024-01-15T09:00:00.000Z"
+          }
+        }
+      },
+      "RegisteredUser": {
+        "type": "object",
+        "description": "Newly created user data returned after registration.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "example": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+          },
+          "name": {
+            "type": "string",
+            "example": "John Doe"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "example": "john@example.com"
+          },
+          "isVerified": {
+            "type": "boolean",
+            "example": false,
+            "description": "Always false immediately after registration."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2024-01-15T10:30:00.000Z"
+          }
+        }
+      },
+      "PublicUser": {
+        "type": "object",
+        "description": "Publicly safe user fields (password excluded).",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "example": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+          },
+          "name": {
+            "type": "string",
+            "example": "John Doe"
+          },
+          "email": {
+            "type": "string",
+            "format": "email",
+            "example": "john@example.com"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "USER",
+              "ADMIN"
+            ],
+            "example": "USER"
+          }
+        }
+      }
+    },
+    "parameters": {
+      "IdParam": {
+        "name": "id",
+        "in": "path",
+        "required": true,
+        "description": "UUID of the resource.",
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "example": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
+      }
+    },
+    "responses": {
+      "BadRequest": {
+        "description": "**400 Bad Request** — The request body or query parameters failed validation.\nThe `errors` array contains field-level details.\n",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ValidationErrorResponse"
+            },
+            "example": {
+              "success": false,
+              "message": "Validation Error",
+              "errors": [
+                {
+                  "field": "email",
+                  "message": "Invalid email address"
+                },
+                {
+                  "field": "password",
+                  "message": "Password must be at least 6 characters"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "Unauthorized": {
+        "description": "**401 Unauthorized** — Missing or invalid JWT token, or the user's email\nhas not been verified yet.\n",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "success": false,
+              "message": "Please verify your email first",
+              "errors": []
+            }
+          }
+        }
+      },
+      "NotFound": {
+        "description": "**404 Not Found** — The requested resource does not exist.\n",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "success": false,
+              "message": "Resource not found",
+              "errors": []
+            }
+          }
+        }
+      },
+      "Conflict": {
+        "description": "**409 Conflict** — A resource with conflicting unique constraints already exists\n(e.g. duplicate email, user already has a vendor profile).\n",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "success": false,
+              "message": "Resource already exists",
+              "errors": []
+            }
+          }
+        }
+      },
+      "InternalServerError": {
+        "description": "**500 Internal Server Error** — An unexpected error occurred on the server.\nIn development mode (`NODE_ENV=DEV`) the response includes a `stack` trace.\n",
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/ErrorResponse"
+            },
+            "example": {
+              "success": false,
+              "message": "Something went wrong!",
+              "errors": []
+            }
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "JWT token obtained from the `/auth/login` endpoint.\nPass it as: `Authorization: Bearer <token>`\n"
+      }
+    }
+  }
+}
