@@ -38,7 +38,7 @@ info:
     url: https://opensource.org/licenses/ISC
 
 servers:
-  - url: http://localhost:5000/api/v1
+  - url: http://localhost:5000/api-docs
     description: Local Development Server
   - url: https://your-production-url.com/api/v1
     description: Production Server
